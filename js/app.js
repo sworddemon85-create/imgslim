@@ -361,11 +361,13 @@
     var used = {};
     Promise.all(
       done.map(function (item, index) {
-        return item.blob.arrayBuffer().then(function (buffer) {
-          var ext = extensionFor(item.blob.type);
-          var name = baseName(item.file.name) + "-imgslim." + ext;
-          if (used[name]) name = baseName(item.file.name) + "-imgslim-" + (index + 1) + "." + ext;
-          used[name] = true;
+        // 在异步读取前固定数据、格式和命名顺序，避免重新压缩改变导出信息。
+        var blob = item.blob;
+        var ext = extensionFor(blob.type);
+        var name = baseName(item.file.name) + "-imgslim." + ext;
+        if (used[name]) name = baseName(item.file.name) + "-imgslim-" + (index + 1) + "." + ext;
+        used[name] = true;
+        return blob.arrayBuffer().then(function (buffer) {
           return { name: name, data: new Uint8Array(buffer) };
         });
       })

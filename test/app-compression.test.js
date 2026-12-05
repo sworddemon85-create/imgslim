@@ -14,6 +14,7 @@ function app() {
   const revoked = [];
   const timers = new Map();
   const requests = [];
+  const zipEntries = [];
   let nextTimer = 0;
   function element() {
     const handlers = {};
@@ -33,6 +34,7 @@ function app() {
       querySelectorAll() { return []; },
       showModal() { this.open = true; },
       getContext() { return { drawImage() {}, fillRect() {} }; },
+      click() {}, remove() {},
     };
   }
   function get(id) {
@@ -50,9 +52,11 @@ function app() {
     window: {
       ImgSlimUtils: Utils,
       ImgSlimCollage: require("../js/collage.js"),
+      ImgSlimZip: { buildZip(entries) { zipEntries.push(entries); return new Uint8Array(); } },
       ImgSlimI18n: { t: key => key, applyStatic() {}, toggleLabel: () => "EN" },
     },
     document: {
+      body: element(),
       getElementById: get, querySelector: get, addEventListener() {},
       createElement(tag) {
         if (tag !== "canvas") return element();
@@ -62,7 +66,7 @@ function app() {
         };
       },
     },
-    Image, navigator: {},
+    Image, Blob, navigator: {},
     URL: {
       createObjectURL(blob) { const url = "blob:" + urls.length; urls.push({ url, blob }); return url; },
       revokeObjectURL: url => revoked.push(url),
@@ -77,7 +81,7 @@ function app() {
   });
   const settle = () => new Promise(resolve => setImmediate(resolve));
   return {
-    get, encodes, urls, revoked, requests, settle,
+    get, encodes, urls, revoked, requests, zipEntries, settle,
     async add(count = 1) {
       get("file-input").files = Array.from({ length: count }, (_, i) => ({ name: `image-${i}.png`, type: "image/png", size: 100 }));
       get("file-input").fire("change");
@@ -236,4 +240,41 @@ test("repeated collage rendering releases temporary URLs without revoking output
     await ui.settle();
   }
   assert.deepEqual(ui.urls.filter(entry => !ui.revoked.includes(entry.url)).map(entry => entry.url), [preview]);
+});
+
+test("ZIP names and data describe the same snapshot even if compression finishes during export", async () => {
+  const ui = app();
+  await ui.add();
+  let finishRead;
+  const oldBlob = { type: "image/png", size: 40, arrayBuffer: () => new Promise(resolve => { finishRead = resolve; }) };
+  await ui.complete(0, oldBlob);
+  ui.get("download-all").fire("click");
+  ui.changeQuality(0.4);
+  await ui.debounce();
+  await ui.complete(1, { type: "image/jpeg", size: 20 });
+  finishRead(Uint8Array.from([137, 80, 78, 71]).buffer);
+  await ui.settle();
+  assert.equal(ui.zipEntries.length, 1);
+  assert.equal(ui.zipEntries[0][0].name, "image-0-imgslim.png");
+  assert.deepEqual(Array.from(ui.zipEntries[0][0].data), [137, 80, 78, 71]);
+});
+
+test("ZIP duplicate names are assigned in selection order, independent of read completion order", async () => {
+  const ui = app();
+  const files = [0, 1].map(() => ({ name: "photo.png", type: "image/png", size: 100 }));
+  ui.get("file-input").files = files;
+  ui.get("file-input").fire("change");
+  await ui.settle();
+  const finish = [];
+  for (let index = 0; index < 2; index++) {
+    await ui.complete(index, { type: "image/png", size: 40, arrayBuffer: () => new Promise(resolve => { finish[index] = resolve; }) });
+  }
+  ui.get("download-all").fire("click");
+  finish[1](Uint8Array.from([2]).buffer);
+  await ui.settle();
+  finish[0](Uint8Array.from([1]).buffer);
+  await ui.settle();
+  const entries = ui.zipEntries[0];
+  assert.deepEqual(Array.from(entries, entry => entry.name), ["photo-imgslim.png", "photo-imgslim-2.png"]);
+  assert.deepEqual(Array.from(entries, entry => entry.data[0]), [1, 2]);
 });
