@@ -63,12 +63,19 @@
     return Math.floor(n);
   }
 
-  /** 压缩节省的百分比，只会变大时返回 0。 */
+  /** 压缩节省的百分比，只会变大或输入非法时返回 0。 */
   function savedPercent(originalSize, compressedSize) {
-    if (typeof originalSize !== "number" || typeof compressedSize !== "number" || originalSize <= 0) {
+    if (
+      typeof originalSize !== "number" ||
+      typeof compressedSize !== "number" ||
+      !Number.isFinite(originalSize) ||
+      !Number.isFinite(compressedSize) ||
+      originalSize <= 0 ||
+      compressedSize < 0
+    ) {
       return 0;
     }
-    return Math.max(0, Math.round(((originalSize - compressedSize) / originalSize) * 100));
+    return clamp(Math.round(((originalSize - compressedSize) / originalSize) * 100), 0, 100);
   }
 
   return {
